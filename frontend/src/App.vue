@@ -20,8 +20,14 @@
       </div>
       <div class="stat-card">
         <h3>数据来源</h3>
-        <div class="value" style="font-size: 14px;">东方财富</div>
+        <div class="value" :style="{ fontSize: '14px', color: dataSource === 'mock' ? '#f59e0b' : '#10b981' }">
+          {{ dataSourceDisplay }}
+        </div>
       </div>
+    </div>
+
+    <div v-if="dataSource === 'mock'" class="info-notice">
+      <strong>提示：</strong>当前显示的是示例数据。由于 akshare 访问东方财富可能被反爬虫限制，且大多数国内基金可能不直接持有海力士股票。你可以尝试点击"刷新数据"获取实时数据，或者稍后再试。
     </div>
 
     <div v-if="error" class="error">
@@ -31,6 +37,7 @@
     <div v-if="loading" class="loading">
       <div class="loading-spinner"></div>
       <p>正在获取基金数据，可能需要几分钟时间...</p>
+      <p style="margin-top: 10px; font-size: 12px; color: #888;">正在遍历基金并检查持仓信息</p>
     </div>
 
     <div v-if="!loading && funds.length > 0" class="fund-list">
@@ -52,6 +59,9 @@
           <button class="close-btn" @click="selectedFund = null">&times;</button>
         </div>
         <div class="modal-body">
+          <div class="highlight-note" v-if="hasHynixInFund(selectedFund.holdings)">
+            ⚠️ 该基金持仓中包含海力士相关股票（已高亮显示）
+          </div>
           <table class="holdings-table">
             <thead>
               <tr>
@@ -81,7 +91,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import axios from 'axios'
 
 const funds = ref([])
@@ -89,6 +99,16 @@ const loading = ref(false)
 const error = ref('')
 const lastUpdated = ref('')
 const selectedFund = ref(null)
+const dataSource = ref('')
+
+const dataSourceDisplay = computed(() => {
+  if (dataSource.value === 'mock') {
+    return '示例数据'
+  } else if (dataSource.value === 'akshare') {
+    return '东方财富(实时)'
+  }
+  return '--'
+})
 
 const loadFunds = async () => {
   loading.value = true
@@ -99,12 +119,17 @@ const loadFunds = async () => {
     
     if (response.data.success) {
       funds.value = response.data.data
+      dataSource.value = response.data.source || ''
       lastUpdated.value = new Date().toLocaleString('zh-CN')
     } else {
       error.value = response.data.error || '获取数据失败'
     }
   } catch (err) {
-    error.value = '网络错误: ' + (err.message || '未知错误')
+    if (err.response && err.response.status) {
+      error.value = `请求失败 (${err.response.status}): ${err.message || '未知错误'}`
+    } else {
+      error.value = '网络错误: ' + (err.message || '未知错误')
+    }
   } finally {
     loading.value = false
   }
@@ -116,6 +141,14 @@ const showHoldings = (fund) => {
 
 const isHynixHolding = (holding) => {
   const name = holding['股票名称'] || ''
-  return name.includes('海力士') || name.toLowerCase().includes('hynix')
+  const nameLower = name.toLowerCase()
+  return name.includes('海力士') || 
+         nameLower.includes('hynix') || 
+         nameLower.includes('sk hynix')
+}
+
+const hasHynixInFund = (holdings) => {
+  if (!holdings) return false
+  return holdings.some(h => isHynixHolding(h))
 }
 </script>
