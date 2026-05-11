@@ -16,13 +16,11 @@
       </div>
       <div class="stat-card">
         <h3>上次更新时间</h3>
-        <div class="value" style="font-size: 14px;">{{ lastUpdated || '未更新' }}</div>
+        <div class="value">{{ lastUpdated || '未更新' }}</div>
       </div>
       <div class="stat-card">
         <h3>数据来源</h3>
-        <div class="value" :style="{ fontSize: '14px', color: dataSource === 'mock' ? '#f59e0b' : '#10b981' }">
-          {{ dataSourceDisplay }}
-        </div>
+        <div class="value">{{ dataSourceDisplay }}</div>
       </div>
     </div>
 
@@ -37,11 +35,15 @@
     <div v-if="loading" class="loading">
       <div class="loading-spinner"></div>
       <p>正在获取基金数据，可能需要几分钟时间...</p>
-      <p style="margin-top: 10px; font-size: 12px; color: #888;">正在遍历基金并检查持仓信息</p>
     </div>
 
     <div v-if="!loading && funds.length > 0" class="fund-list">
-      <div v-for="fund in funds" :key="fund.code" class="fund-card" @click="showHoldings(fund)">
+      <div
+        v-for="fund in funds"
+        :key="fund.code"
+        class="fund-card"
+        @click="showHoldings(fund)"
+      >
         <h3>{{ fund.name }}</h3>
         <p>基金代码: {{ fund.code }}</p>
         <p>持仓数量: {{ fund.holdings ? fund.holdings.length : 0 }} 只股票</p>
@@ -59,9 +61,6 @@
           <button class="close-btn" @click="selectedFund = null">&times;</button>
         </div>
         <div class="modal-body">
-          <div class="highlight-note" v-if="hasHynixInFund(selectedFund.holdings)">
-            ⚠️ 该基金持仓中包含海力士相关股票（已高亮显示）
-          </div>
           <table class="holdings-table">
             <thead>
               <tr>
@@ -74,7 +73,11 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(holding, index) in selectedFund.holdings" :key="index" :class="{ highlight: isHynixHolding(holding) }">
+              <tr
+                v-for="(holding, index) in selectedFund.holdings"
+                :key="index"
+                :class="{ highlight: isHynixHolding(holding) }"
+              >
                 <td>{{ index + 1 }}</td>
                 <td>{{ holding['股票代码'] }}</td>
                 <td>{{ holding['股票名称'] }}</td>
@@ -101,6 +104,8 @@ const lastUpdated = ref('')
 const selectedFund = ref(null)
 const dataSource = ref('')
 
+const API_URL = 'http://localhost:5000'
+
 const dataSourceDisplay = computed(() => {
   if (dataSource.value === 'mock') {
     return '示例数据'
@@ -113,10 +118,10 @@ const dataSourceDisplay = computed(() => {
 const loadFunds = async () => {
   loading.value = true
   error.value = ''
-  
+
   try {
-    const response = await axios.get('/api/funds')
-    
+    const response = await axios.get(API_URL + '/api/funds')
+
     if (response.data.success) {
       funds.value = response.data.data
       dataSource.value = response.data.source || ''
@@ -126,7 +131,7 @@ const loadFunds = async () => {
     }
   } catch (err) {
     if (err.response && err.response.status) {
-      error.value = `请求失败 (${err.response.status}): ${err.message || '未知错误'}`
+      error.value = '请求失败 (' + err.response.status + '): ' + (err.message || '未知错误')
     } else {
       error.value = '网络错误: ' + (err.message || '未知错误')
     }
@@ -142,13 +147,8 @@ const showHoldings = (fund) => {
 const isHynixHolding = (holding) => {
   const name = holding['股票名称'] || ''
   const nameLower = name.toLowerCase()
-  return name.includes('海力士') || 
-         nameLower.includes('hynix') || 
+  return name.includes('海力士') ||
+         nameLower.includes('hynix') ||
          nameLower.includes('sk hynix')
-}
-
-const hasHynixInFund = (holdings) => {
-  if (!holdings) return false
-  return holdings.some(h => isHynixHolding(h))
 }
 </script>
