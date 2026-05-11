@@ -16,7 +16,7 @@
       </div>
       <div class="stat-card">
         <h3>上次更新时间</h3>
-        <div class="value">{{ lastUpdated || '未更新' }}</div>
+        <div class="value">{{ lastUpdated }}</div>
       </div>
       <div class="stat-card">
         <h3>数据来源</h3>
@@ -25,7 +25,7 @@
     </div>
 
     <div v-if="dataSource === 'mock'" class="info-notice">
-      <strong>提示：</strong>当前显示的是示例数据。由于 akshare 访问东方财富可能被反爬虫限制，且大多数国内基金可能不直接持有海力士股票。你可以尝试点击"刷新数据"获取实时数据，或者稍后再试。
+      提示：当前显示的是示例数据。由于 akshare 访问东方财富可能被反爬虫限制，且大多数国内基金可能不直接持有海力士股票。你可以尝试点击刷新数据获取实时数据。
     </div>
 
     <div v-if="error" class="error">
@@ -46,12 +46,12 @@
       >
         <h3>{{ fund.name }}</h3>
         <p>基金代码: {{ fund.code }}</p>
-        <p>持仓数量: {{ fund.holdings ? fund.holdings.length : 0 }} 只股票</p>
+        <p>持仓数量: {{ fund.holdings.length }} 只股票</p>
       </div>
     </div>
 
     <div v-if="!loading && funds.length === 0 && !error" class="loading">
-      <p>暂无数据，请点击"刷新数据"按钮获取基金信息</p>
+      <p>暂无数据，请点击刷新数据按钮获取基金信息</p>
     </div>
 
     <div v-if="selectedFund" class="holdings-modal" @click.self="selectedFund = null">
@@ -68,8 +68,8 @@
                 <th>股票代码</th>
                 <th>股票名称</th>
                 <th>占净值比例</th>
-                <th>持股数(万股)</th>
-                <th>持仓市值(万元)</th>
+                <th>持股数</th>
+                <th>持仓市值</th>
               </tr>
             </thead>
             <tbody>
@@ -93,62 +93,105 @@
   </div>
 </template>
 
-<script setup>
-import { ref, computed } from 'vue'
-import axios from 'axios'
+<script>
+import { ref, computed, defineComponent } from 'vue'
 
-const funds = ref([])
-const loading = ref(false)
-const error = ref('')
-const lastUpdated = ref('')
-const selectedFund = ref(null)
-const dataSource = ref('')
+export default defineComponent({
+  name: 'App',
+  setup() {
+    const funds = ref([])
+    const loading = ref(false)
+    const error = ref('')
+    const lastUpdated = ref('未更新')
+    const selectedFund = ref(null)
+    const dataSource = ref('')
 
-const API_URL = 'http://localhost:5000'
+    const API_URL = 'http://127.0.0.1:5000'
 
-const dataSourceDisplay = computed(() => {
-  if (dataSource.value === 'mock') {
-    return '示例数据'
-  } else if (dataSource.value === 'akshare') {
-    return '东方财富(实时)'
+    const dataSourceDisplay = computed(() => {
+      if (dataSource.value === 'mock') {
+        return '示例数据'
+      } else if (dataSource.value === 'akshare') {
+        return '东方财富(实时)'
+      }
+      return '--'
+    })
+
+    const loadFunds = async () => {
+      loading.value = true
+      error.value = ''
+
+      try {
+        console.log('开始请求 API:', API_URL + '/api/funds')
+        
+        const controller = new AbortController()
+        const timeoutId = setTimeout(() => controller.abort(), 120000)
+        
+        const response = await fetch(API_URL + '/api/funds', {
+          method: 'GET',
+          signal: controller.signal,
+          headers: {
+            'Accept': 'application/json'
+          }
+        })
+        
+        clearTimeout(timeoutId)
+        
+        console.log('API 响应状态:', response.status)
+        
+        if (!response.ok) {
+          throw new Error('HTTP 错误: ' + response.status)
+        }
+        
+        const data = await response.json()
+        console.log('API 返回数据:', data)
+        
+        if (data.success) {
+          funds.value = data.data
+          dataSource.value = data.source || ''
+          lastUpdated.value = new Date().toLocaleString('zh-CN')
+        } else {
+          error.value = data.error || '获取数据失败'
+        }
+      } catch (err) {
+        console.error('请求失败:', err)
+        
+        if (err.name === 'AbortError') {
+          error.value = '请求超时，请稍后重试'
+        } else if (err.message) {
+          error.value = '网络错误: ' + err.message
+        } else {
+          error.value = '网络错误: 未知错误'
+        }
+      } finally {
+        loading.value = false
+      }
+    }
+
+    const showHoldings = (fund) => {
+      selectedFund.value = fund
+    }
+
+    const isHynixHolding = (holding) => {
+      const name = holding['股票名称'] || ''
+      const nameLower = name.toLowerCase()
+      return name.includes('海力士') ||
+             nameLower.includes('hynix') ||
+             nameLower.includes('sk hynix')
+    }
+
+    return {
+      funds,
+      loading,
+      error,
+      lastUpdated,
+      selectedFund,
+      dataSource,
+      dataSourceDisplay,
+      loadFunds,
+      showHoldings,
+      isHynixHolding
+    }
   }
-  return '--'
 })
-
-const loadFunds = async () => {
-  loading.value = true
-  error.value = ''
-
-  try {
-    const response = await axios.get(API_URL + '/api/funds')
-
-    if (response.data.success) {
-      funds.value = response.data.data
-      dataSource.value = response.data.source || ''
-      lastUpdated.value = new Date().toLocaleString('zh-CN')
-    } else {
-      error.value = response.data.error || '获取数据失败'
-    }
-  } catch (err) {
-    if (err.response && err.response.status) {
-      error.value = '请求失败 (' + err.response.status + '): ' + (err.message || '未知错误')
-    } else {
-      error.value = '网络错误: ' + (err.message || '未知错误')
-    }
-  } finally {
-    loading.value = false
-  }
-}
-
-const showHoldings = (fund) => {
-  selectedFund.value = fund
-}
-
-const isHynixHolding = (holding) => {
-  const name = holding['股票名称'] || ''
-  const nameLower = name.toLowerCase()
-  return name.includes('海力士') ||
-         nameLower.includes('hynix') ||
-         nameLower.includes('sk hynix')
-}
 </script>
